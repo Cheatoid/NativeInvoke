@@ -32,16 +32,26 @@ public sealed class NativeImportGenerator : IIncrementalGenerator
         static (ctx, _) => (PropertyDeclarationSyntax)ctx.Node)
       .Where(static p => p.AttributeLists.Count > 0);
 
-    var compilationAndProps = context.CompilationProvider.Combine(properties.Collect());
+    var compilationAndProps = context.CompilationProvider
+      .Combine(context.AnalyzerConfigOptionsProvider)
+      .Combine(properties.Collect());
 
     context.RegisterSourceOutput(compilationAndProps, static (spc, source) =>
     {
-      var (compilation, propDecls) = source;
+      var ((compilation, analyzerOptions), propDecls) = source;
       if (propDecls.IsDefaultOrEmpty) return;
 
       var nativeImportAttr = compilation.GetTypeByMetadataName(typeof(NativeImportAttribute).FullName!);
       var nativeImportMethodAttr = compilation.GetTypeByMetadataName(typeof(NativeImportMethodAttribute).FullName!);
       if (nativeImportAttr is null || nativeImportMethodAttr is null) return; // Ensure we have our attributes
+
+      // C# 15 updated memory safety rules change the meaning of 'unsafe' on type
+      // declarations (now an error) and make member-level 'unsafe' a requires-unsafe
+      // contract. Detect the opt-in so generated code matches the consumer's rules.
+      // Requires the consumer to expose the property:
+      //   <CompilerVisibleProperty Include="Features" />
+      var updatedMemorySafetyRules = analyzerOptions.GlobalOptions.TryGetValue("build_property.Features", out var featuresValue)
+        && featuresValue.Split(';').Contains("updated-memory-safety-rules", StringComparer.Ordinal);
 
       foreach (var propDecl in propDecls)
       {
@@ -53,7 +63,7 @@ public sealed class NativeImportGenerator : IIncrementalGenerator
           .FirstOrDefault(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass, nativeImportAttr));
         if (attr is null) continue; // Bail out if the property is not annotated with our attribute
 
-        GenerateForProperty(spc, compilation, propSymbol, attr, nativeImportMethodAttr);
+        GenerateForProperty(spc, compilation, propSymbol, attr, nativeImportMethodAttr, updatedMemorySafetyRules);
       }
     });
   }
@@ -63,7 +73,8 @@ public sealed class NativeImportGenerator : IIncrementalGenerator
     Compilation compilation,
     IPropertySymbol prop,
     AttributeData pAttr,
-    INamedTypeSymbol nativeImportMethodAttr)
+    INamedTypeSymbol nativeImportMethodAttr,
+    bool updatedMemorySafetyRules)
   {
     var containingType = prop.ContainingType;
 
@@ -254,7 +265,7 @@ public sealed class NativeImportGenerator : IIncrementalGenerator
     var includedMethods = methods.Where(static m => m.ShouldInclude).ToArray();
     if (includedMethods.Length > 0) // Process if we have any included methods
     {
-      var source = GenerateSource(containingType, prop, iface, methods.ToArray(), nativeImportAttr);
+      var source = GenerateSource(containingType, prop, iface, methods.ToArray(), nativeImportAttr, updatedMemorySafetyRules);
       var formattedSource = FormatSourceCode(source);
       // Generate a file per container type
       spc.AddSource($"{containingType.Name}.{prop.Name}-{Guid.NewGuid():N}.g.cs", formattedSource); // Append Guid to avoid collisions, just in case
@@ -314,7 +325,8 @@ public sealed class NativeImportGenerator : IIncrementalGenerator
     IPropertySymbol prop,
     INamedTypeSymbol iface,
     MethodData[] methods,
-    NativeImportAttribute nativeImportAttr)
+    NativeImportAttribute nativeImportAttr,
+    bool updatedMemorySafetyRules)
   {
     if (methods.Length <= 0) return string.Empty;
 
@@ -363,7 +375,9 @@ public sealed class NativeImportGenerator : IIncrementalGenerator
 
     // 4. Generate inner implementation
     // TODO/CONS: Use C# 11 file-local type (must be defined at top-level)
-    sb.Append(Indent()).AppendLine($"private sealed unsafe class {innerImplName} : {iface.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}");
+    // Under updated memory safety rules 'unsafe' on a type declaration is an error (CS9377);
+    // unsafe contexts are provided by explicit blocks at the actual memory-access sites instead.
+    sb.Append(Indent()).AppendLine($"private sealed {(updatedMemorySafetyRules ? string.Empty : "unsafe ")}class {innerImplName} : {iface.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}");
     sb.Append(Indent()).AppendLine("{");
 
     var innerIndent = Indent() + "    ";
@@ -374,11 +388,11 @@ public sealed class NativeImportGenerator : IIncrementalGenerator
     if (lazy)
     {
       sb.Append(innerIndent).AppendLine($"static {innerImplName}() {{ if (!global::System.Runtime.InteropServices.NativeLibrary.TryLoad({nativeImportAttr.LibraryName.Literal}, out __lib)) {{ throw new global::System.DllNotFoundException({nativeImportAttr.LibraryName.Literal}); }} }}");
-      EmitLazy(sb, methods, nativeImportAttr, innerImplName);
+      EmitLazy(sb, methods, nativeImportAttr, innerImplName, updatedMemorySafetyRules);
     }
     else
     {
-      EmitEager(sb, methods, nativeImportAttr, innerImplName);
+      EmitEager(sb, methods, nativeImportAttr, innerImplName, updatedMemorySafetyRules);
     }
 
     foreach (var data in methods)
@@ -394,9 +408,20 @@ public sealed class NativeImportGenerator : IIncrementalGenerator
         sb.Append(innerIndent).AppendLine($"public {ret} {m.Name}({paramsList})");
         sb.Append(innerIndent).AppendLine("{");
         if (lazy) sb.AppendLine($"{innerIndent}    __Ensure_{data.Name}();");
-        sb.Append(innerIndent).Append("    ");
-        if (!m.ReturnsVoid) sb.Append("return ");
-        sb.AppendLine($"__fp_{data.Name}({argsList});");
+        // Function pointer invocation requires an unsafe context under both rule sets
+        if (updatedMemorySafetyRules)
+        {
+          sb.AppendLine($"{innerIndent}    unsafe");
+          sb.AppendLine($"{innerIndent}    {{");
+          sb.AppendLine($"{innerIndent}        {(m.ReturnsVoid ? string.Empty : "return ")}__fp_{data.Name}({argsList});");
+          sb.AppendLine($"{innerIndent}    }}");
+        }
+        else
+        {
+          sb.Append(innerIndent).Append("    ");
+          if (!m.ReturnsVoid) sb.Append("return ");
+          sb.AppendLine($"__fp_{data.Name}({argsList});");
+        }
         sb.Append(innerIndent).AppendLine("}");
       }
       else
@@ -417,7 +442,7 @@ public sealed class NativeImportGenerator : IIncrementalGenerator
     return sb.ToString();
   }
 
-  private static void EmitLazy(StringBuilder sb, MethodData[] methods, NativeImportAttribute nativeImportAttr, string innerImplName)
+  private static void EmitLazy(StringBuilder sb, MethodData[] methods, NativeImportAttribute nativeImportAttr, string innerImplName, bool updatedMemorySafetyRules)
   {
     // Fields - only for included methods
     foreach (var data in methods.Where(static m => m.ShouldInclude))
@@ -443,7 +468,7 @@ public sealed class NativeImportGenerator : IIncrementalGenerator
       sb.AppendLine("        {");
       sb.AppendLine("            ThrowEntryPointNotFoundException();");
       sb.AppendLine("        }");
-      sb.AppendLine($"        __fp_{data.Name} = ({data.FunctionPointerType})__addr_{data.Name};");
+      EmitFunctionPointerCast(sb, data, updatedMemorySafetyRules, "        ");
       sb.AppendLine($"        __resolved_{data.Name} = true;");
       sb.AppendLine("    }");
       sb.AppendLine("    finally"); // Ensure the Lock is freed even if exception is thrown
@@ -459,7 +484,7 @@ public sealed class NativeImportGenerator : IIncrementalGenerator
     }
   }
 
-  private static void EmitEager(StringBuilder sb, MethodData[] methods, NativeImportAttribute nativeImportAttr, string innerImplName)
+  private static void EmitEager(StringBuilder sb, MethodData[] methods, NativeImportAttribute nativeImportAttr, string innerImplName, bool updatedMemorySafetyRules)
   {
     // Function pointer fields - only for included methods
     foreach (var data in methods.Where(static m => m.ShouldInclude))
@@ -483,7 +508,7 @@ public sealed class NativeImportGenerator : IIncrementalGenerator
       sb.AppendLine("            static void ThrowEntryPointNotFoundException() =>");
       sb.AppendLine($"                throw new global::System.EntryPointNotFoundException({data.EntryPoint.Literal});");
       sb.AppendLine("        }");
-      sb.AppendLine($"        __fp_{data.Name} = ({data.FunctionPointerType})__addr_{data.Name};");
+      EmitFunctionPointerCast(sb, data, updatedMemorySafetyRules, "        ");
       sb.AppendLine("    }");
     }
 
@@ -560,6 +585,23 @@ public sealed class NativeImportGenerator : IIncrementalGenerator
       EnforceBlittable = this.EnforceBlittable;
       ShouldInclude = this.ShouldInclude;
       FunctionPointerType = this.FunctionPointerType;
+    }
+  }
+
+  // nint -> function pointer conversion is an unsafe operation; under updated memory
+  // safety rules it needs an explicit unsafe block since the impl class is no longer unsafe.
+  private static void EmitFunctionPointerCast(StringBuilder sb, MethodData data, bool updatedMemorySafetyRules, string indent)
+  {
+    if (updatedMemorySafetyRules)
+    {
+      sb.AppendLine($"{indent}unsafe");
+      sb.AppendLine($"{indent}{{");
+      sb.AppendLine($"{indent}    __fp_{data.Name} = ({data.FunctionPointerType})__addr_{data.Name};");
+      sb.AppendLine($"{indent}}}");
+    }
+    else
+    {
+      sb.AppendLine($"{indent}__fp_{data.Name} = ({data.FunctionPointerType})__addr_{data.Name};");
     }
   }
 

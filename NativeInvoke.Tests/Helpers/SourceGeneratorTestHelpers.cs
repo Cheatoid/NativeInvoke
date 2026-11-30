@@ -11,13 +11,16 @@ public static class SourceGeneratorTestHelpers
   public static (Compilation Compilation, ImmutableArray<GeneratedSourceResult> GeneratedSources) RunGenerator(
     string sourceCode,
     IIncrementalGenerator generator,
-    IEnumerable<string>? additionalReferences = null)
+    IEnumerable<string>? additionalReferences = null,
+    AnalyzerConfigOptionsProvider? optionsProvider = null)
   {
     // Create compilation
     var compilation = CreateCompilation(sourceCode, additionalReferences);
 
     // Run generator
-    var driver = CSharpGeneratorDriver.Create(generator);
+    var driver = optionsProvider is null
+      ? CSharpGeneratorDriver.Create(generator)
+      : CSharpGeneratorDriver.Create(new[] { generator.AsSourceGenerator() }, optionsProvider: optionsProvider);
     var runResult = driver.RunGenerators(compilation).GetRunResult();
 
     var generatedSources = runResult.Results
