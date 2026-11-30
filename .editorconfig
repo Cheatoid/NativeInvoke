@@ -6,11 +6,12 @@ root = true
 # Default settings for all files
 [*]
 charset = utf-8
-end_of_line = crlf
+end_of_line = lf
 indent_size = 4
 indent_style = tab
 trim_trailing_whitespace = false
 insert_final_newline = false
+max_line_length = unset
 
 
 [**.cs]
@@ -67,7 +68,7 @@ insert_final_newline = true
 trim_trailing_whitespace = true
 
 
-# Powershell files
+# PowerShell files
 [**.ps1]
 indent_size = 2
 indent_style = space

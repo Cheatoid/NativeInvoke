@@ -192,12 +192,12 @@ namespace TestNamespace
     // Add NativeInvoke source generator
     var generator = new NativeInvoke.Generator.NativeImportGenerator();
     var driver = CSharpGeneratorDriver.Create(generator);
-    
+
     var x = driver.RunGeneratorsAndUpdateCompilation(compilation, out var updatedCompilation, out var diagnostics);
 
     // Check for compilation errors
     var errors = diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
-    
+
     if (errors.Any())
     {
       var errorMessages = string.Join(Environment.NewLine, errors.Select(e => $"{e.Location}: {e.GetMessage()}"));

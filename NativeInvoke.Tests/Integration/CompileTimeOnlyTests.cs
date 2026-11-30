@@ -60,7 +60,7 @@ namespace ConsumerTest
   {
     // This test runs the actual LocalNuGet build process and verifies that
     // NativeInvoke.dll is not present in the output folder, proving it's compile-time only
-    
+
     // Try multiple paths to find the Example directory (cross-platform compatible)
     var possiblePaths = new[]
     {
@@ -76,7 +76,7 @@ namespace ConsumerTest
       // Try repository root + Example (most reliable for CI)
       Path.Combine(GetRepositoryRoot(), "Example")
     };
-    
+
     string? exampleFullPath = null;
     foreach (var path in possiblePaths)
     {
@@ -89,27 +89,27 @@ namespace ConsumerTest
         break;
       }
     }
-    
-    Assert.That(exampleFullPath, Is.Not.Null, 
-      $"Example directory not found. Tried: {string.Join(", ", possiblePaths.Select(Path.GetFullPath))}" + 
+
+    Assert.That(exampleFullPath, Is.Not.Null,
+      $"Example directory not found. Tried: {string.Join(", ", possiblePaths.Select(Path.GetFullPath))}" +
       $"\nCurrent directory: {Directory.GetCurrentDirectory()}" +
       $"\nTest directory: {TestContext.CurrentContext.TestDirectory}" +
       $"\nApp domain base: {AppDomain.CurrentDomain.BaseDirectory}");
-    
+
     // Clean the build output first
     var binPath = Path.Combine(exampleFullPath, "bin");
     var objPath = Path.Combine(exampleFullPath, "obj");
-    
+
     if (Directory.Exists(binPath))
     {
       Directory.Delete(binPath, true);
     }
-    
+
     if (Directory.Exists(objPath))
     {
       Directory.Delete(objPath, true);
     }
-    
+
     // Run dotnet build with LocalNuGet configuration
     var processStartInfo = new ProcessStartInfo
     {
@@ -121,41 +121,41 @@ namespace ConsumerTest
       RedirectStandardError = true,
       CreateNoWindow = true
     };
-    
+
     using var process = Process.Start(processStartInfo);
     Assert.That(process, Is.Not.Null, "Failed to start build process");
-    
+
     var output = process.StandardOutput.ReadToEnd();
     var error = process.StandardError.ReadToEnd();
     process.WaitForExit();
-    
+
     Console.WriteLine("Build Output:");
     Console.WriteLine(output);
-    
+
     if (!string.IsNullOrEmpty(error))
     {
       Console.WriteLine("Build Error:");
       Console.WriteLine(error);
     }
-    
+
     Assert.That(process.ExitCode, Is.EqualTo(0), $"Build failed with exit code {process.ExitCode}");
-    
+
     // Check the output folder
     var outputBinPath = Path.Combine(exampleFullPath, "bin", "LocalNuGet", "net10.0");
     Assert.That(Directory.Exists(outputBinPath), $"Output directory not found: {outputBinPath}");
-    
+
     // List all DLLs in the output
     var dllFiles = Directory.GetFiles(outputBinPath, "*.dll");
     Console.WriteLine($"DLLs in output folder: {string.Join(", ", dllFiles.Select(Path.GetFileName))}");
-    
+
     // Verify NativeInvoke.dll is NOT present
     var nativeInvokeDlls = dllFiles.Where(f => Path.GetFileName(f).Contains("NativeInvoke")).ToArray();
     Assert.That(nativeInvokeDlls, Is.Empty, $"Found NativeInvoke DLLs in output: {string.Join(", ", nativeInvokeDlls.Select(Path.GetFileName))}");
-    
+
     // Verify the Example.dll was created
     var exampleDll = dllFiles.FirstOrDefault(f => Path.GetFileName(f) == "Example.dll");
     Assert.That(exampleDll, Is.Not.Null, "Example.dll should be present in output");
-    
+
     Console.WriteLine("✅ NativeInvoke is working as a compile-time only dependency!");
   }
 
@@ -264,7 +264,7 @@ namespace ComplexTest
   private static string GetRepositoryRoot()
   {
     var currentDir = Directory.GetCurrentDirectory();
-    
+
     // Look for .git directory to find repository root
     var dir = new DirectoryInfo(currentDir);
     while (dir != null)
@@ -275,7 +275,7 @@ namespace ComplexTest
       }
       dir = dir.Parent;
     }
-    
+
     // Fallback: try going up from current directory
     var fallbackRoot = Path.GetFullPath(Path.Combine(currentDir, "..", ".."));
     return fallbackRoot;
@@ -400,7 +400,7 @@ namespace ComplexTest
     {
       Console.WriteLine($"References: {string.Join(", ", nativeInvokeReferences.Select(r => r.Name))}");
     }
-    
+
     // The key test is that the generated implementation classes are present and working
     // This proves the source generator works correctly
   }
