@@ -32,13 +32,11 @@ public sealed class NativeImportGenerator : IIncrementalGenerator
         static (ctx, _) => (PropertyDeclarationSyntax)ctx.Node)
       .Where(static p => p.AttributeLists.Count > 0);
 
-    var compilationAndProps = context.CompilationProvider
-      .Combine(context.AnalyzerConfigOptionsProvider)
-      .Combine(properties.Collect());
+    var compilationAndProps = context.CompilationProvider.Combine(properties.Collect());
 
     context.RegisterSourceOutput(compilationAndProps, static (spc, source) =>
     {
-      var ((compilation, analyzerOptions), propDecls) = source;
+      var (compilation, propDecls) = source;
       if (propDecls.IsDefaultOrEmpty) return;
 
       var nativeImportAttr = compilation.GetTypeByMetadataName(typeof(NativeImportAttribute).FullName!);
@@ -48,10 +46,7 @@ public sealed class NativeImportGenerator : IIncrementalGenerator
       // C# 15 updated memory safety rules change the meaning of 'unsafe' on type
       // declarations (now an error) and make member-level 'unsafe' a requires-unsafe
       // contract. Detect the opt-in so generated code matches the consumer's rules.
-      // Requires the consumer to expose the property:
-      //   <CompilerVisibleProperty Include="Features" />
-      var updatedMemorySafetyRules = analyzerOptions.GlobalOptions.TryGetValue("build_property.Features", out var featuresValue)
-        && featuresValue.Split(';').Contains("updated-memory-safety-rules", StringComparer.Ordinal);
+      var updatedMemorySafetyRules = HasUpdatedMemorySafetyRulesFeature(compilation);
 
       foreach (var propDecl in propDecls)
       {
@@ -66,6 +61,20 @@ public sealed class NativeImportGenerator : IIncrementalGenerator
         GenerateForProperty(spc, compilation, propSymbol, attr, nativeImportMethodAttr, updatedMemorySafetyRules);
       }
     });
+  }
+
+  // The feature flag reaches the compiler via /features: and is stored on the parse
+  // options of every syntax tree — the authoritative channel. build_property.Features
+  // via .editorconfig is unreliable for this: ';' starts an .editorconfig comment, so
+  // multi-value <Features> lists get truncated before analyzers can read them.
+  private static bool HasUpdatedMemorySafetyRulesFeature(Compilation compilation)
+  {
+    foreach (var tree in compilation.SyntaxTrees)
+    {
+      if (tree.Options.Features.Any(static f => f.Key == "updated-memory-safety-rules"))
+        return true;
+    }
+    return false;
   }
 
   private static void GenerateForProperty(

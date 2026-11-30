@@ -12,15 +12,13 @@ public static class SourceGeneratorTestHelpers
     string sourceCode,
     IIncrementalGenerator generator,
     IEnumerable<string>? additionalReferences = null,
-    AnalyzerConfigOptionsProvider? optionsProvider = null)
+    CSharpParseOptions? parseOptions = null)
   {
     // Create compilation
-    var compilation = CreateCompilation(sourceCode, additionalReferences);
+    var compilation = CreateCompilation(sourceCode, additionalReferences, parseOptions);
 
     // Run generator
-    var driver = optionsProvider is null
-      ? CSharpGeneratorDriver.Create(generator)
-      : CSharpGeneratorDriver.Create(new[] { generator.AsSourceGenerator() }, optionsProvider: optionsProvider);
+    var driver = CSharpGeneratorDriver.Create(generator);
     var runResult = driver.RunGenerators(compilation).GetRunResult();
 
     var generatedSources = runResult.Results
@@ -33,7 +31,7 @@ public static class SourceGeneratorTestHelpers
   /// <summary>
   /// Creates a compilation with the specified source code
   /// </summary>
-  public static Compilation CreateCompilation(string sourceCode, IEnumerable<string>? additionalReferences = null)
+  public static Compilation CreateCompilation(string sourceCode, IEnumerable<string>? additionalReferences = null, CSharpParseOptions? parseOptions = null)
   {
     var references = new List<string>
     {
@@ -68,7 +66,7 @@ public static class SourceGeneratorTestHelpers
       .Cast<MetadataReference>()
       .ToArray();
 
-    var syntaxTree = CSharpSyntaxTree.ParseText(sourceCode);
+    var syntaxTree = CSharpSyntaxTree.ParseText(sourceCode, parseOptions ?? CSharpParseOptions.Default);
 
     return CSharpCompilation.Create(
       assemblyName: "TestAssembly",

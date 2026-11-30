@@ -68,6 +68,20 @@ How floating versions work:
 - Unsafe code enabled (`<AllowUnsafeBlocks>true</AllowUnsafeBlocks>`)
 - Roslyn source generators enabled (default in SDK-style projects)
 
+### C# 15 updated memory safety rules (optional)
+
+NativeInvoke detects the `updated-memory-safety-rules` compiler feature automatically and emits compatible code — no extra configuration is needed. When your project opts into the C# 15 memory safety preview, just enable it as usual:
+
+```xml
+<PropertyGroup>
+  <LangVersion>preview</LangVersion>
+  <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  <Features>updated-memory-safety-rules</Features>
+</PropertyGroup>
+```
+
+The generator reads the feature flag from the compiler's parse options, so it works with single or multiple `Features` values in any order. Without the flag, generated output is unchanged (`unsafe` on the impl class, as before C# 15).
+
 ---
 
 ## ✨ Example Usage
