@@ -72,7 +72,7 @@ How floating versions work:
 
 ### C# 15 updated memory safety rules (optional)
 
-NativeInvoke detects the `updated-memory-safety-rules` compiler feature automatically and emits compatible code — no extra configuration is needed. When your project opts into the C# 15 memory safety preview, just enable it as usual:
+NativeInvoke detects the `updated-memory-safety-rules` compiler feature automatically and emits compatible code. No extra configuration is needed. When your project opts into the C# 15 memory safety preview, just enable it as usual:
 
 ```xml
 <PropertyGroup>
