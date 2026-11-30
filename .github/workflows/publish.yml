@@ -18,6 +18,8 @@ permissions:
 jobs:
   build:
     name: Ubuntu
+    # Tag pushes always run; manual dispatch only from the main branch
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       id-token: write  # Enable GitHub OIDC token issuance for Trusted Publishing
