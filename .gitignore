@@ -64,6 +64,9 @@ bld/
 # JetBrains IDE cache/options directory
 .idea/
 
+# Zed
+.zed/
+
 # Uncomment if you have tasks that create the project's static files in wwwroot
 #wwwroot/
 
@@ -94,7 +97,6 @@ BenchmarkDotNet.Artifacts/
 # .NET Core
 project.lock.json
 project.fragment.lock.json
-artifacts/
 
 # ASP.NET Scaffolding
 ScaffoldingReadMe.txt
@@ -216,6 +218,7 @@ DocProject/Help/html
 
 # Click-Once directory
 publish/
+publish-linux/
 
 # Publish Web Output
 *.[Pp]ublish.xml
@@ -435,3 +438,6 @@ FodyWeavers.xsd
 *.msix
 *.msm
 *.msp
+
+# Custom
+/nupkg/

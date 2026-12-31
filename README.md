@@ -53,7 +53,7 @@ How floating versions work:
 ## 🧠 Why NativeInvoke?
 
 | Feature                   | Benefit                                 |
-|---------------------------|-----------------------------------------|
+| ------------------------- | --------------------------------------- |
 | **Source-generated**      | Zero runtime overhead                   |
 | **Function pointers**     | Faster than `DllImport`                 |
 | **Lazy-loading support**  | Load symbols/functions only when needed |

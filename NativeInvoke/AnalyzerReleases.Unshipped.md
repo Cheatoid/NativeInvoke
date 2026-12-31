@@ -3,6 +3,6 @@
 
 ### New Rules
 
-Rule ID | Category | Severity | Notes
---------|----------|----------|--------------------
-NINVK008 | NativeInvoke | Error | Unsupported LibraryImport method signature
+| Rule ID  | Category     | Severity | Notes                                      |
+| -------- | ------------ | -------- | ------------------------------------------ |
+| NINVK008 | NativeInvoke | Error    | Unsupported LibraryImport method signature |
