@@ -8,5 +8,7 @@ global using System.Threading;
 global using Microsoft.CodeAnalysis;
 global using Microsoft.CodeAnalysis.CSharp;
 global using Microsoft.CodeAnalysis.CSharp.Syntax;
+#if !NATIVEINVOKE_BUILD_TASK
 global using Microsoft.CodeAnalysis.Formatting;
+#endif
 global using NativeInvoke;

@@ -199,6 +199,27 @@ public sealed class NativeImportAttribute : Attribute
   public bool Lazy { get; set; } = false;
 
   /// <summary>
+  /// Gets or sets whether to generate <c>[LibraryImport]</c> declarations
+  /// instead of resolving native exports through function pointers.
+  /// </summary>
+  /// <value>
+  /// <see langword="true"/> to generate source-generated P/Invoke declarations.
+  /// Default is <see langword="false"/>.
+  /// </value>
+  /// <remarks>
+  /// <para>
+  /// This option requires the NativeInvoke MSBuild targets shipped with the NuGet
+  /// package. The targets run NativeInvoke before compilation so the .NET
+  /// <c>LibraryImport</c> source generator can process the declarations.
+  /// </para>
+  /// <para>
+  /// <see cref="Lazy"/> does not affect this mode: the runtime resolves the native
+  /// library when the generated import is first called.
+  /// </para>
+  /// </remarks>
+  public bool UseLibraryImport { get; set; } = false;
+
+  /// <summary>
   /// Gets or sets the default calling convention for imported functions.
   /// </summary>
   /// <value>

@@ -57,4 +57,12 @@ internal static partial class Diagnostics
     category: "NativeInvoke",
     defaultSeverity: DiagnosticSeverity.Warning,
     isEnabledByDefault: true);
+
+  public static readonly DiagnosticDescriptor UnsupportedLibraryImportSignature = new(
+    id: "NINVK008",
+    title: "Unsupported LibraryImport signature",
+    messageFormat: "Method '{0}' cannot use LibraryImport mode: {1}",
+    category: "NativeInvoke",
+    defaultSeverity: DiagnosticSeverity.Error,
+    isEnabledByDefault: true);
 }

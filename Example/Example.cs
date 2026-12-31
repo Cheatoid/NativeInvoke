@@ -109,6 +109,9 @@ internal sealed partial class Win32 // Container can be class/struct/interface/r
     , ExplicitOnly = true // Whether only methods explicitly marked with NIMA should be considered
     , Inherited = false // Whether to consider inherited interface methods
     , Lazy = true // Whether to use lazy or eager module loading
+#if NATIVEINVOKE_LIBRARY_IMPORT
+    , UseLibraryImport = true
+#endif
   )]
   internal static partial IKernel Kernel { get; }
 
@@ -120,6 +123,9 @@ internal sealed partial class Win32 // Container can be class/struct/interface/r
     user32 // Specify native library name
     , Lazy = true // Whether to use lazy or eager module loading
     , CallingConvention = CallingConvention.StdCall // Define the default calling convention
+#if NATIVEINVOKE_LIBRARY_IMPORT
+    , UseLibraryImport = true
+#endif
   )]
   internal static partial IUser32<sbyte, char> User32 { get; }
 

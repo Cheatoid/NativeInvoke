@@ -154,6 +154,27 @@ Under the hood, NativeInvoke generates:
 
 All without touching your container type.
 
+### Use the .NET `LibraryImport` generator
+
+Set `UseLibraryImport = true` on a `NativeImport` property to generate static partial
+`[LibraryImport]` declarations instead of NativeInvoke's function-pointer bindings:
+
+```csharp
+[NativeImport("lua54", UseLibraryImport = true)]
+internal static partial ILua54 Api { get; }
+```
+
+This mode requires the NativeInvoke NuGet package's MSBuild targets. The targets run
+NativeInvoke before compilation and add its declarations as compiler input, allowing
+the .NET `LibraryImport` source generator to implement them. `LibraryImport` itself
+requires .NET 7 or later; NativeInvoke's C# 14 requirements still apply. A direct
+analyzer/project reference without the package build targets is not sufficient.
+
+The runtime resolves the library when an imported function is first called; the
+`Lazy` setting does not change this. Calling conventions and GC-transition suppression
+are emitted on each import. Generic methods, variadic methods, by-reference returns,
+and `params` parameters are not supported in this mode.
+
 ---
 
 ## 💡 Future/Experiments (ToDo list)

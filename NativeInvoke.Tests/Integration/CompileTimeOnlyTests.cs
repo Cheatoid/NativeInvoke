@@ -160,6 +160,45 @@ namespace ConsumerTest
   }
 
   [Test]
+  public void LibraryImportLocalNuGetBuild_GeneratesImportsBeforeCompilation()
+  {
+    var examplePath = Path.Combine(GetRepositoryRoot(), "Example");
+    var processStartInfo = new ProcessStartInfo
+    {
+      FileName = "dotnet",
+      Arguments = "build -c LibraryImportLocalNuGet --no-incremental",
+      WorkingDirectory = examplePath,
+      UseShellExecute = false,
+      RedirectStandardOutput = true,
+      RedirectStandardError = true,
+      CreateNoWindow = true
+    };
+
+    using var process = Process.Start(processStartInfo);
+    Assert.That(process, Is.Not.Null, "Failed to start LibraryImport example build");
+    var output = process.StandardOutput.ReadToEnd();
+    var error = process.StandardError.ReadToEnd();
+    process.WaitForExit();
+
+    Assert.That(process.ExitCode, Is.EqualTo(0), $"LibraryImport build failed:\n{output}\n{error}");
+
+    var generatedDirectory = Path.Combine(
+      examplePath,
+      "obj",
+      "LibraryImportLocalNuGet",
+      "net10.0",
+      "NativeInvoke.LibraryImports");
+    Assert.That(Directory.Exists(generatedDirectory), Is.True, "NativeInvoke should emit LibraryImport declarations before compilation");
+    var generatedFiles = Directory.GetFiles(generatedDirectory, "*.g.cs");
+    Assert.That(generatedFiles, Has.Length.EqualTo(2), "Each LibraryImport property should get a separate source file");
+
+    var generatedCode = string.Join(Environment.NewLine, generatedFiles.Select(File.ReadAllText));
+    Assert.That(generatedCode, Does.Contain("[global::System.Runtime.InteropServices.LibraryImport(\"kernel32\", EntryPoint = \"Beep\")]"));
+    Assert.That(generatedCode, Does.Contain("[global::System.Runtime.InteropServices.LibraryImport(\"user32\", EntryPoint = \"MessageBoxW\")]"));
+    Assert.That(generatedCode, Does.Not.Contain("delegate*"));
+  }
+
+  [Test]
   public void MultipleNativeLibraries_ShouldAllGenerateCorrectly()
   {
     var consumerCode = @"

@@ -9,7 +9,29 @@
     <ItemGroup>
         <Compile Include="$(MSBuildThisFileDirectory)NativeImportAttribute.cs"
                  Visible="false"
-                 Condition="Exists('$(MSBuildThisFileDirectory)NativeImportAttribute.cs')"/>
+                 Condition="'$(Language)' == 'C#' and Exists('$(MSBuildThisFileDirectory)NativeImportAttribute.cs')"/>
     </ItemGroup>
+
+    <UsingTask TaskName="NativeInvoke.Build.GenerateLibraryImportsTask"
+               AssemblyFile="$(MSBuildThisFileDirectory)NativeInvoke.Build\NativeInvoke.Build.dll"/>
+
+    <!-- LibraryImport's compiler generator only processes source files already in the compilation. -->
+    <Target Name="NativeInvoke_GenerateLibraryImports"
+            BeforeTargets="CoreCompile"
+            DependsOnTargets="ResolveReferences"
+            Condition="'$(Language)' == 'C#'">
+        <NativeInvoke.Build.GenerateLibraryImportsTask
+            Sources="@(Compile)"
+            References="@(ReferencePath)"
+            OutputDirectory="$(IntermediateOutputPath)NativeInvoke.LibraryImports"
+            LanguageVersion="$(LangVersion)"
+            DefineConstants="$(DefineConstants)"
+            Features="$(Features)">
+            <Output TaskParameter="GeneratedFiles" ItemName="_NativeInvokeGeneratedLibraryImportFiles"/>
+        </NativeInvoke.Build.GenerateLibraryImportsTask>
+        <ItemGroup>
+            <Compile Include="@(_NativeInvokeGeneratedLibraryImportFiles)" Visible="false"/>
+        </ItemGroup>
+    </Target>
 
 </Project>

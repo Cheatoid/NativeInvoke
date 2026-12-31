@@ -129,6 +129,10 @@
         <AdditionalFiles Include="AnalyzerReleases.Unshipped.md"/>
     </ItemGroup>
 
+    <ItemGroup>
+        <ProjectReference Include="..\NativeInvoke.Build\NativeInvoke.Build.csproj" ReferenceOutputAssembly="false"/>
+    </ItemGroup>
+
     <!-- Include README.nuget.md as package readme -->
     <ItemGroup>
         <None Include="..\README.nuget.md" Pack="true" PackagePath=""/>
@@ -159,6 +163,15 @@
     <ItemGroup>
         <None Include="build\NativeInvoke.targets" Pack="true" PackagePath="build\"/>
     </ItemGroup>
+
+    <Target Name="IncludeNativeInvokeBuildTask" BeforeTargets="_GetPackageFiles">
+        <ItemGroup>
+            <None Include="$(MSBuildThisFileDirectory)..\NativeInvoke.Build\bin\$(Configuration)\netstandard2.0\*.dll"
+                  Exclude="$(MSBuildThisFileDirectory)..\NativeInvoke.Build\bin\$(Configuration)\netstandard2.0\Microsoft.Build*.dll"
+                  Pack="true"
+                  PackagePath="build\NativeInvoke.Build\"/>
+        </ItemGroup>
+    </Target>
 
     <!-- Fallback: Inject the attribute source file into the consumer project (zero runtime dependency) -->
     <!--<ItemGroup>

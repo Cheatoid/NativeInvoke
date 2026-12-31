@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefineConstants>$(DefineConstants);NATIVEINVOKE_BUILD_TASK</DefineConstants>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <AssemblyName>NativeInvoke.Build</AssemblyName>
+    <RootNamespace>NativeInvoke.Build</RootNamespace>
+    <NoWarn>$(NoWarn);RS1036;RS2008</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\NativeInvoke\GlobalUsings.cs" Link="Generator\GlobalUsings.cs" />
+    <Compile Include="..\NativeInvoke\NativeImportAttribute.cs" Link="Generator\NativeImportAttribute.cs" />
+    <Compile Include="..\NativeInvoke\Generator\Diagnostics.cs" Link="Generator\Diagnostics.cs" />
+    <Compile Include="..\NativeInvoke\Generator\NativeImportGenerator.cs" Link="Generator\NativeImportGenerator.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Build.Framework" Version="17.14.28" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Build.Utilities.Core" Version="17.14.28" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" PrivateAssets="all">
+      <IncludeAssets>compile;runtime;build;native;contentfiles;buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+</Project>

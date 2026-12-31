@@ -16,7 +16,7 @@
 
     <PropertyGroup>
         <!-- Define custom configurations -->
-        <Configurations>Debug;Release;Local;NuGet;LocalNuGet</Configurations>
+        <Configurations>Debug;Release;Local;NuGet;LocalNuGet;LibraryImportLocalNuGet</Configurations>
     </PropertyGroup>
 
     <PropertyGroup Condition="'$(Configuration)'=='Debug'">
@@ -58,6 +58,12 @@
         <BuildLogParameters>$(BuildLogParameters) /v:normal</BuildLogParameters>
     </PropertyGroup>
 
+    <PropertyGroup Condition="'$(Configuration)'=='LibraryImportLocalNuGet'">
+        <UsePackageRef>true</UsePackageRef>
+        <Optimize>false</Optimize>
+        <DefineConstants>$(DefineConstants);DEBUG;TRACE;NATIVEINVOKE_LIBRARY_IMPORT</DefineConstants>
+    </PropertyGroup>
+
     <ItemGroup>
         <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" Version="3.12.0-beta1.25218.8">
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
@@ -95,7 +101,7 @@
 
     <Choose>
         <When Condition="'$(UsePackageRef)'=='true'">
-            <PropertyGroup Condition="'$(Configuration)'=='LocalNuGet'">
+            <PropertyGroup Condition="'$(Configuration)'=='LocalNuGet' or '$(Configuration)'=='LibraryImportLocalNuGet'">
                 <!-- Add local NuGet feed -->
                 <RestoreAdditionalProjectSources>$(RestoreAdditionalProjectSources);../nupkg</RestoreAdditionalProjectSources>
             </PropertyGroup>

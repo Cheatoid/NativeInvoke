@@ -159,6 +159,15 @@ Under the hood, NativeInvoke generates:
 
 All without touching your container type.
 
+To use .NET's source-generated P/Invoke instead, set `UseLibraryImport = true` on
+the `[NativeImport]` property. This mode requires the NativeInvoke NuGet package's
+MSBuild targets, which run before compilation so .NET's `LibraryImport` generator
+can process the generated declarations. `LibraryImport` itself requires .NET 7 or
+later; NativeInvoke's C# 14 requirements still apply. A direct analyzer/project
+reference is not enough. Native library resolution occurs on the first imported
+call, so the `Lazy` setting does not affect this mode. Generic and variadic methods, by-reference
+returns, and `params` parameters are not supported.
+
 </details>
 
 [<img width="100%" alt="separator" src="https://raw.github.com/Cheatoid/gh_assets/_/images/rainbow-separator.png" />](https://github.com/Cheatoid/NativeInvoke)

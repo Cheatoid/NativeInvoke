@@ -6,6 +6,14 @@ namespace NativeInvoke.Generator;
 public sealed class NativeImportGenerator : IIncrementalGenerator
 {
   private static readonly HashSet<string> ContextualKeywordsThatNeedEscaping;
+  private readonly bool _libraryImportMode;
+
+  public NativeImportGenerator() : this(false) { }
+
+  internal NativeImportGenerator(bool libraryImportMode)
+  {
+    _libraryImportMode = libraryImportMode;
+  }
 
   static NativeImportGenerator()
   {
@@ -34,7 +42,7 @@ public sealed class NativeImportGenerator : IIncrementalGenerator
 
     var compilationAndProps = context.CompilationProvider.Combine(properties.Collect());
 
-    context.RegisterSourceOutput(compilationAndProps, static (spc, source) =>
+    context.RegisterSourceOutput(compilationAndProps, (spc, source) =>
     {
       var (compilation, propDecls) = source;
       if (propDecls.IsDefaultOrEmpty) return;
@@ -58,7 +66,7 @@ public sealed class NativeImportGenerator : IIncrementalGenerator
           .FirstOrDefault(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass, nativeImportAttr));
         if (attr is null) continue; // Bail out if the property is not annotated with our attribute
 
-        GenerateForProperty(spc, compilation, propSymbol, attr, nativeImportMethodAttr, updatedMemorySafetyRules);
+        GenerateForProperty(spc, compilation, propSymbol, attr, nativeImportMethodAttr, updatedMemorySafetyRules, _libraryImportMode);
       }
     });
   }
@@ -83,9 +91,14 @@ public sealed class NativeImportGenerator : IIncrementalGenerator
     IPropertySymbol prop,
     AttributeData pAttr,
     INamedTypeSymbol nativeImportMethodAttr,
-    bool updatedMemorySafetyRules)
+    bool updatedMemorySafetyRules,
+    bool libraryImportMode)
   {
     var containingType = prop.ContainingType;
+
+    var useLibraryImportArgument = pAttr.NamedArguments.FirstOrDefault(static kv => kv.Key == nameof(NativeImportAttribute.UseLibraryImport));
+    var useLibraryImport = useLibraryImportArgument.Value.Value is bool useLibraryImportValue && useLibraryImportValue;
+    if (useLibraryImport != libraryImportMode) return;
 
     // Containing type must be partial
     if (!IsPartial(containingType))
@@ -148,6 +161,7 @@ public sealed class NativeImportGenerator : IIncrementalGenerator
       var explicitOnly = SafeGetNamedArgument(pAttr, nameof(NativeImportAttribute.ExplicitOnly), spc, prop.Locations[0], temp.ExplicitOnly);
       var inherited = SafeGetNamedArgument(pAttr, nameof(NativeImportAttribute.Inherited), spc, prop.Locations[0], temp.Inherited);
       var lazy = SafeGetNamedArgument(pAttr, nameof(NativeImportAttribute.Lazy), spc, prop.Locations[0], temp.Lazy);
+      var useLibraryImportSetting = SafeGetNamedArgument(pAttr, nameof(NativeImportAttribute.UseLibraryImport), spc, prop.Locations[0], temp.UseLibraryImport);
       var defaultCc = SafeGetNamedArgument(pAttr, nameof(NativeImportAttribute.CallingConvention), spc, prop.Locations[0], temp.CallingConvention);
       var suppressGCTransition = SafeGetNamedArgument(pAttr, nameof(NativeImportAttribute.SuppressGCTransition), spc, prop.Locations[0], temp.SuppressGCTransition);
       var symbolPrefix = SafeGetNamedArgument(pAttr, nameof(NativeImportAttribute.SymbolPrefix), spc, prop.Locations[0], temp.SymbolPrefix);
@@ -158,6 +172,7 @@ public sealed class NativeImportGenerator : IIncrementalGenerator
         ExplicitOnly = explicitOnly,
         Inherited = inherited,
         Lazy = lazy,
+        UseLibraryImport = useLibraryImportSetting,
         CallingConvention = defaultCc,
         SuppressGCTransition = suppressGCTransition,
         SymbolPrefix = symbolPrefix ?? string.Empty,
@@ -274,7 +289,9 @@ public sealed class NativeImportGenerator : IIncrementalGenerator
     var includedMethods = methods.Where(static m => m.ShouldInclude).ToArray();
     if (includedMethods.Length > 0) // Process if we have any included methods
     {
-      var source = GenerateSource(containingType, prop, iface, methods.ToArray(), nativeImportAttr, updatedMemorySafetyRules);
+      var source = libraryImportMode
+        ? GenerateLibraryImportSource(spc, containingType, prop, iface, methods.ToArray(), nativeImportAttr)
+        : GenerateSource(containingType, prop, iface, methods.ToArray(), nativeImportAttr, updatedMemorySafetyRules);
       var formattedSource = FormatSourceCode(source);
       // Generate a file per container type
       spc.AddSource($"{containingType.Name}.{prop.Name}-{Guid.NewGuid():N}.g.cs", formattedSource); // Append Guid to avoid collisions, just in case
@@ -297,6 +314,9 @@ public sealed class NativeImportGenerator : IIncrementalGenerator
 
   private static string FormatSourceCode(string sourceCode)
   {
+#if NATIVEINVOKE_BUILD_TASK
+    return sourceCode;
+#else
     try
     {
       // Parse the source code into a syntax tree
@@ -314,6 +334,7 @@ public sealed class NativeImportGenerator : IIncrementalGenerator
       // If formatting fails, return the original source code
       return sourceCode;
     }
+#endif
   }
 
   private static string BuildMethodSignatureKey(IMethodSymbol method)
@@ -449,6 +470,212 @@ public sealed class NativeImportGenerator : IIncrementalGenerator
     }
 
     return sb.ToString();
+  }
+
+  private static string GenerateLibraryImportSource(
+    SourceProductionContext context,
+    INamedTypeSymbol type,
+    IPropertySymbol prop,
+    INamedTypeSymbol iface,
+    MethodData[] methods,
+    NativeImportAttribute nativeImportAttr)
+  {
+    foreach (var data in methods.Where(static m => m.ShouldInclude))
+    {
+      var method = data.Method;
+      string? unsupportedReason = method.Arity > 0
+        ? "generic methods are not supported by LibraryImport"
+        : TypeContainsTypeParameter(method.ReturnType) || method.Parameters.Any(static p => TypeContainsTypeParameter(p.Type))
+          ? "generic type parameters in signatures are not supported by LibraryImport"
+        : method.IsVararg
+          ? "variadic methods are not supported by LibraryImport"
+          : method.ReturnsByRef || method.ReturnsByRefReadonly
+            ? "by-reference returns are not supported"
+            : method.Parameters.Any(static p => p.IsParams)
+              ? "params parameters are not supported"
+              : null;
+
+      if (unsupportedReason is not null)
+      {
+        context.ReportDiagnostic(Diagnostic.Create(
+          Diagnostics.UnsupportedLibraryImportSignature,
+          method.Locations[0],
+          $"{iface.Name}.{method.Name}",
+          unsupportedReason));
+        return string.Empty;
+      }
+    }
+
+    var sb = new StringBuilder();
+    sb.AppendLine("// <auto-generated />");
+    sb.AppendLine();
+
+    var ns = type.ContainingNamespace.IsGlobalNamespace ? null : type.ContainingNamespace.ToDisplayString();
+    if (ns is not null)
+    {
+      sb.Append("namespace ").Append(ns).AppendLine(";");
+      sb.AppendLine();
+    }
+
+    var typeStack = new Stack<INamedTypeSymbol>();
+    for (var current = type; current is not null; current = current.ContainingType)
+    {
+      typeStack.Push(current);
+    }
+
+    var indentLevel = 0;
+    string Indent() => new(' ', indentLevel * 4);
+    while (typeStack.Count > 0)
+    {
+      var current = typeStack.Pop();
+      sb.Append(Indent()).AppendLine(
+        $"{GetAccessibilityString(current)}partial {GetTypeKind(current)} {current.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}");
+      sb.Append(Indent()).AppendLine("{");
+      indentLevel++;
+    }
+
+    var ifaceName = iface.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+    var implementationName = $"__Impl_{prop.Name}";
+    var importsName = $"__Imports_{prop.Name}";
+    var innerIndent = Indent() + "    ";
+
+    sb.Append(Indent()).AppendLine(
+      $"{GetAccessibilityString(prop)}static partial {ifaceName} {EscapeIdentifier(prop.Name)} => field ??= new {implementationName}();");
+    sb.AppendLine();
+    sb.Append(Indent()).AppendLine($"private sealed class {implementationName} : {ifaceName}");
+    sb.Append(Indent()).AppendLine("{");
+
+    var importIndex = 0;
+    foreach (var data in methods)
+    {
+      var method = data.Method;
+      var returnType = method.ReturnType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+      var parameterDeclarations = string.Join(", ", method.Parameters.Select(GetParameterDeclaration));
+      var parameterNames = string.Join(", ", method.Parameters.Select(GetParameterArgument));
+      var importMethodName = $"__Import_{importIndex++}";
+      var methodIsUnsafe = TypeContainsUnsafe(method.ReturnType) || method.Parameters.Any(static p => TypeContainsUnsafe(p.Type));
+
+      if (!data.ShouldInclude)
+      {
+        sb.Append(innerIndent).AppendLine(
+          $"public {(methodIsUnsafe ? "unsafe " : string.Empty)}{returnType} {EscapeIdentifier(method.Name)}({parameterDeclarations}) => throw null;");
+        continue;
+      }
+
+      sb.Append(innerIndent).AppendLine($"public {(methodIsUnsafe ? "unsafe " : string.Empty)}{returnType} {EscapeIdentifier(method.Name)}({parameterDeclarations})");
+      sb.Append(innerIndent).AppendLine("{");
+      sb.Append(innerIndent).Append("    ");
+      if (!method.ReturnsVoid) sb.Append("return ");
+      sb.Append(importsName).Append('.').Append(importMethodName).Append('(').Append(parameterNames).AppendLine(");");
+      sb.Append(innerIndent).AppendLine("}");
+    }
+
+    sb.Append(Indent()).AppendLine("}");
+    sb.AppendLine();
+    sb.Append(Indent()).AppendLine($"private static partial class {importsName}");
+    sb.Append(Indent()).AppendLine("{");
+
+    importIndex = 0;
+    foreach (var data in methods)
+    {
+      var methodIndex = importIndex++;
+      if (!data.ShouldInclude) continue;
+
+      var method = data.Method;
+      var methodIsUnsafe = TypeContainsUnsafe(method.ReturnType) || method.Parameters.Any(static p => TypeContainsUnsafe(p.Type));
+      var returnType = method.ReturnType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+      var parameterDeclarations = string.Join(", ", method.Parameters.Select(GetParameterDeclaration));
+      var entryPoint = data.Attribute.Ordinal is int ordinal ? $"#{ordinal}" : data.EntryPoint;
+
+      sb.Append(innerIndent).AppendLine(
+        $"[global::System.Runtime.InteropServices.LibraryImport({nativeImportAttr.LibraryName.Literal}, EntryPoint = {entryPoint.Literal})]");
+      if (data.CallingConvention != CallingConvention.Winapi)
+      {
+        var callConvType = data.CallingConvention switch
+        {
+          CallingConvention.Cdecl => "CallConvCdecl",
+          CallingConvention.StdCall => "CallConvStdcall",
+          CallingConvention.ThisCall => "CallConvThiscall",
+          CallingConvention.FastCall => "CallConvFastcall",
+          _ => null
+        };
+        if (callConvType is null)
+        {
+          context.ReportDiagnostic(Diagnostic.Create(
+            Diagnostics.UnsupportedLibraryImportSignature,
+            method.Locations[0],
+            $"{iface.Name}.{method.Name}",
+            $"calling convention '{data.CallingConvention}' is not supported by LibraryImport"));
+          return string.Empty;
+        }
+
+        sb.Append(innerIndent).AppendLine(
+          $"[global::System.Runtime.InteropServices.UnmanagedCallConv(CallConvs = new[] {{ typeof(global::System.Runtime.CompilerServices.{callConvType}) }})]");
+      }
+      if (data.SuppressGCTransition)
+      {
+        sb.Append(innerIndent).AppendLine("[global::System.Runtime.InteropServices.SuppressGCTransition]");
+      }
+
+      sb.Append(innerIndent).AppendLine(
+        $"internal static {(methodIsUnsafe ? "unsafe " : string.Empty)}partial {returnType} __Import_{methodIndex}({parameterDeclarations});");
+      sb.AppendLine();
+    }
+
+    sb.Append(Indent()).AppendLine("}");
+    while (indentLevel > 0)
+    {
+      indentLevel--;
+      sb.Append(Indent()).AppendLine("}");
+    }
+
+    return sb.ToString();
+  }
+
+  private static string GetParameterDeclaration(IParameterSymbol parameter)
+  {
+    var modifier = parameter.RefKind switch
+    {
+      RefKind.Ref => "ref ",
+      RefKind.Out => "out ",
+      RefKind.In or RefKind.RefReadOnlyParameter => "in ",
+      _ => string.Empty
+    };
+    return $"{modifier}{parameter.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)} {EscapeParameterName(parameter)}";
+  }
+
+  private static string GetParameterArgument(IParameterSymbol parameter)
+  {
+    var modifier = parameter.RefKind switch
+    {
+      RefKind.Ref => "ref ",
+      RefKind.Out => "out ",
+      RefKind.In or RefKind.RefReadOnlyParameter => "in ",
+      _ => string.Empty
+    };
+    return modifier + EscapeParameterName(parameter);
+  }
+
+  private static bool TypeContainsUnsafe(ITypeSymbol type)
+  {
+    if (type is IPointerTypeSymbol or IFunctionPointerTypeSymbol) return true;
+    if (type is IArrayTypeSymbol array) return TypeContainsUnsafe(array.ElementType);
+    return type is INamedTypeSymbol namedType &&
+      namedType.TypeArguments.Any(TypeContainsUnsafe);
+  }
+
+  private static bool TypeContainsTypeParameter(ITypeSymbol type)
+  {
+    if (type is ITypeParameterSymbol) return true;
+    if (type is IPointerTypeSymbol pointer) return TypeContainsTypeParameter(pointer.PointedAtType);
+    if (type is IArrayTypeSymbol array) return TypeContainsTypeParameter(array.ElementType);
+    if (type is IFunctionPointerTypeSymbol functionPointer)
+    {
+      return TypeContainsTypeParameter(functionPointer.Signature.ReturnType) ||
+        functionPointer.Signature.Parameters.Any(static parameter => TypeContainsTypeParameter(parameter.Type));
+    }
+    return type is INamedTypeSymbol namedType &&
+      namedType.TypeArguments.Any(TypeContainsTypeParameter);
   }
 
   private static void EmitLazy(StringBuilder sb, MethodData[] methods, NativeImportAttribute nativeImportAttr, string innerImplName, bool updatedMemorySafetyRules)
@@ -713,6 +940,9 @@ public sealed class NativeImportGenerator : IIncrementalGenerator
     var name = parameter.Name;
     return ShouldEscapeIdentifier(name) ? $"@{name}" : name;
   }
+
+  private static string EscapeIdentifier(string identifier)
+    => ShouldEscapeIdentifier(identifier) ? $"@{identifier}" : identifier;
 
   private static string GetRawParameterName(IParameterSymbol parameter)
   {
